@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Massage Classes · HAPPY MASSAGE & SPA</title>
+<style>
+:root{--bg:#fbf8f2;--text:#1f2d27;--header:#123c33;--btn:#c9a227;--btnText:#161616}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Arial,sans-serif;overflow-wrap:anywhere}
+header{background:var(--header);color:#fff;border-bottom:3px solid var(--btn);padding:18px;text-align:center}
+header a{color:#fff}h1,h2,h3{font-family:Georgia,serif}h1{margin:8px 0 0;font-size:26px}
+main{max-width:900px;margin:0 auto;padding:16px}
+.box{background:#fff;border:1px solid #ddd6c4;border-radius:12px;padding:16px;margin-top:14px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+input{width:100%;padding:12px;border:1px solid #bbb;border-radius:8px;font:inherit;margin-top:10px}
+button{background:var(--btn);color:var(--btnText);border:0;border-radius:8px;padding:12px 20px;font-weight:bold;cursor:pointer;margin-top:12px}
+.price{font-size:20px;font-weight:bold}.code{font:bold 24px monospace;letter-spacing:2px;background:#f4efe0;padding:10px;border-radius:8px}
+figure{margin:14px 0}figure img,figure video,figure iframe{width:100%;border-radius:10px;border:0}figure iframe{aspect-ratio:16/9}
+.note{font-size:13px;color:#8a4b00}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Back to home</a><h1>Massage Classes</h1></header>
+<main>
+  <form class="box" id="open"><h3>I already have a code</h3><input id="code" required placeholder="Your access code" autocomplete="off"><button>Open my class</button></form>
+  <p id="status" class="box" role="status" hidden></p>
+  <div id="lessons"></div>
+  <h2>Choose your class</h2>
+  <div class="grid" id="classes"></div>
+  <div id="pay"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let site;
+const say = text => { $("status").hidden = !text; $("status").textContent = text; };
+const read = () => { try { return localStorage.getItem("classCode") || ""; } catch (e) { return ""; } };
+const keep = v => { try { localStorage.setItem("classCode", v); } catch (e) {} };
+
+function payForm(c) {
+  const form = el("form", "box"), name = el("input"), phone = el("input"), txid = el("input"), send = el("button", "", "I have paid");
+  name.placeholder = "Your name"; phone.placeholder = "Phone used to pay"; phone.type = "tel"; txid.placeholder = "Transaction ID from the MoMo message";
+  [name, phone, txid].forEach(i => i.required = true); name.maxLength = 80; phone.minLength = 10; phone.maxLength = 20; txid.minLength = 6; txid.maxLength = 40;
+  form.append(el("h3", "", c.name), el("p", "", "1. Send " + money(c.price) + " by MoMo to " + site.momo + "."), el("p", "", "2. Fill in the form below."),
+    name, phone, txid, el("p", "note", "Never share your MoMo PIN with anyone."), send);
+  form.onsubmit = async e => {
+    e.preventDefault(); send.disabled = true;
+    const { data, error } = db ? await db.rpc("send_payment", { p_name: name.value, p_phone: phone.value, p_class: c.id, p_txid: txid.value }) : { error: {} };
+    if (error) { send.disabled = false; return say(error.code === "23505" ? "This transaction ID was already sent." : "Not sent. Please try again or contact us."); }
+    keep(data); $("code").value = data; say("");
+    const done = el("div", "box");
+    done.append(el("h3", "", "Save your code"), el("p", "code", data), el("p", "", "We are checking your payment. After approval, enter this code above to open your class."));
+    $("pay").replaceChildren(done); done.scrollIntoView();
+  };
+  $("pay").replaceChildren(form); form.scrollIntoView();
+}
+function show(lesson) {
+  const f = el("figure");
+  if (lesson.kind === "photo") { const i = el("img"); i.src = lesson.url; i.alt = lesson.title; f.append(i); }
+  else if (lesson.kind === "video") { const v = el("video"); v.src = lesson.url; v.controls = true; v.preload = "metadata"; v.setAttribute("controlslist", "nodownload"); f.append(v); }
+  else {
+    const id = (lesson.url.match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/) || [])[1];
+    if (!id) return f;
+    const i = el("iframe"); i.src = "https://www.youtube-nocookie.com/embed/" + id; i.allowFullscreen = true; i.title = lesson.title; f.append(i);
+  }
+  f.append(el("figcaption", "", lesson.title));
+  return f;
+}
+$("open").onsubmit = async e => {
+  e.preventDefault(); $("lessons").replaceChildren(); say("Checking...");
+  const { data, error } = db ? await db.rpc("open_class", { p_code: $("code").value }) : { error: {} };
+  if (error) return say("Could not open. Please try again.");
+  if (data.status === "none") return say("This code was not found.");
+  if (data.status === "waiting") return say("Your payment is still being checked. Try again later.");
+  if (data.status === "expired") return say("Your access has ended. Please pay again to continue.");
+  keep($("code").value.trim());
+  const c = site.classes.find(x => x.id === data.class);
+  say((c ? c.name : "Your class") + " · open until " + new Date(data.until).toLocaleDateString("en-GB"));
+  $("lessons").replaceChildren(...data.lessons.map(show));
+  if (!data.lessons.length) $("lessons").append(el("p", "box", "Lessons are coming soon."));
+};
+$("code").value = read();
+loadContent().then(({ data }) => {
+  site = data; paint(site.theme);
+  $("classes").replaceChildren(...site.classes.map(c => {
+    const box = el("div", "box");
+    box.append(el("h3", "", c.name), el("p", "", c.text), el("p", "price", c.price ? money(c.price) : "Price coming soon"), el("p", "", c.days ? "Access for " + c.days + " days" : ""));
+    if (c.price && site.momo) { const b = el("button", "", "Join " + c.name); b.onclick = () => payForm(c); box.append(b); }
+    return box;
+  }));
+});
+</script>
+</body>
+</html>
