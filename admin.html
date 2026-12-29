@@ -36,9 +36,10 @@ img.thumb{max-width:110px;display:block;border-radius:8px;margin-top:6px}
     <button>Sign in</button>
   </form>
   <div id="app" hidden>
-    <div class="tabs"><button type="button" id="tabRequests">📅 Bookings</button><button type="button" id="tabSite">🌐 Website</button><button type="button" class="grey" id="out">Sign out</button></div>
+    <div class="tabs"><button type="button" id="tabRequests">📅 Bookings</button><button type="button" id="tabSite">🌐 Website</button><button type="button" id="tabClasses">🎓 Classes</button><button type="button" class="grey" id="out">Sign out</button></div>
     <div id="requests"></div>
     <div id="editor" hidden></div>
+    <div id="classesBox" hidden></div>
   </div>
 </main>
 <div class="bar" id="bar" hidden><button type="button" id="save">💾 Save changes</button><a class="button grey" href="index.html" target="_blank">View website ↗</a></div>
@@ -140,20 +141,104 @@ async function loadRequests() {
   }));
   if (!data.length) box.append(el("div", "box", "No bookings yet."));
 }
+async function uploadLesson(file) {
+  if (file.type.startsWith("video/") && file.size > 50 * 1024 * 1024) throw new Error("Video irenze 50MB. Yishyire kuri YouTube (Unlisted) ukoreshe link.");
+  const path = crypto.randomUUID() + "." + (file.name.split(".").pop() || "bin").toLowerCase();
+  const { error } = await db.storage.from("lessons").upload(path, file, { contentType: file.type });
+  if (error) throw new Error(error.message);
+  return { path, url: db.storage.from("lessons").getPublicUrl(path).data.publicUrl };
+}
+async function loadClasses() {
+  const root = $("classesBox");
+  const [pay, les] = await Promise.all([
+    db.from("payments").select("*").order("created_at", { ascending: false }).limit(200),
+    db.from("lessons").select("*").order("id")]);
+  if (pay.error || les.error) return say("Banza ukore SQL ya Classes: " + (pay.error || les.error).message);
+  root.replaceChildren();
+  const className = id => (site.classes.find(c => c.id === id) || { name: id }).name;
+
+  const money_ = el("div", "box"); money_.append(el("h2", "", "💰 Ubwishyu"));
+  money_.append(el("p", "", "Mbere yo kwemeza, reba muri MoMo yawe ko Transaction ID n'amafaranga byageze."));
+  pay.data.forEach(p => {
+    const d = el("div", "item"), c = site.classes.find(x => x.id === p.class_id) || {};
+    d.append(el("b", "", (p.approved ? "✅ " : "⏳ ") + p.name + " · " + className(p.class_id) + (c.price ? " · " + money(c.price) : "")),
+      el("p", "", "Tel: " + p.phone + " · Transaction ID: " + p.txid + " · Code: " + p.code),
+      el("small", "", new Date(p.created_at).toLocaleString("en-GB") + (p.expires_at ? " · irangira " + new Date(p.expires_at).toLocaleDateString("en-GB") : "")), el("br"));
+    button(d, p.approved ? "Funga" : "Emeza", p.approved ? "grey" : "", async () => {
+      if (!p.approved && !confirm("Wabonye amafaranga ya " + p.name + " muri MoMo?")) return;
+      const until = new Date(Date.now() + (Number(c.days) || 30) * 864e5).toISOString();
+      const { error } = await db.from("payments").update(p.approved ? { approved: false } : { approved: true, expires_at: until }).eq("id", p.id);
+      if (error) return say("Byanze: " + error.message);
+      loadClasses();
+    });
+    button(d, "Siba", "red", async () => { if (confirm("Gusiba ubu bwishyu?")) { await db.from("payments").delete().eq("id", p.id); loadClasses(); } });
+    money_.append(d);
+  });
+  if (!pay.data.length) money_.append(el("p", "", "Nta bwishyu burahagera."));
+
+  const prices = el("div", "box"); prices.append(el("h2", "", "🏷️ Class n'ibiciro"));
+  field(prices, "Nimero ya MoMo yakira", site, "momo");
+  site.classes.forEach((c, i) => {
+    const d = el("div", "item");
+    field(d, "Izina", c, "name"); field(d, "Igiciro (RWF)", c, "price", "number"); field(d, "Iminsi umuntu yemererwa", c, "days", "number"); field(d, "Ibisobanuro", c, "text");
+    button(d, "Siba class", "red", () => { if (confirm("Gusiba " + c.name + "?")) { site.classes.splice(i, 1); changed(); loadClasses(); } });
+    prices.append(d);
+  });
+  button(prices, "+ Class nshya", "grey", () => { site.classes.push({ id: crypto.randomUUID(), name: "New class", price: "", days: "30", text: "" }); changed(); loadClasses(); });
+  button(prices, "💾 Bika class", "", async () => { await save(); });
+
+  const add = el("form", "box"), title = el("input"), file = el("input"), link_ = el("input"), checks = el("div"), send = el("button", "", "+ Ongeramo isomo");
+  title.placeholder = "Umutwe w'isomo"; title.required = true; file.type = "file"; file.accept = "image/*,video/mp4,video/webm"; link_.type = "url"; link_.placeholder = "Cyangwa link ya YouTube (Unlisted)";
+  site.classes.forEach(c => { const l = el("label"), box = el("input"); box.type = "checkbox"; box.value = c.id; l.append(box, c.name + " irayibona"); checks.append(l); });
+  add.append(el("h2", "", "🎬 Ongeramo ifoto cyangwa video"), title, file, link_, checks, send);
+  add.onsubmit = async e => {
+    e.preventDefault();
+    const classes = [...checks.querySelectorAll("input:checked")].map(x => x.value), f = file.files[0];
+    if (!classes.length) return say("Hitamo class izayibona.");
+    if (!f && !link_.value) return say("Shyiramo ifoto, video cyangwa link.");
+    send.disabled = true; say("Birimo koherezwa...");
+    try {
+      const up = f ? await uploadLesson(f) : { path: "", url: link_.value };
+      const kind = !f ? "youtube" : f.type.startsWith("video/") ? "video" : "photo";
+      const { error } = await db.from("lessons").insert({ title: title.value.trim(), kind, url: up.url, path: up.path, classes });
+      if (error) throw new Error(error.message);
+      say("✅ Ryongeweho."); loadClasses();
+    } catch (err) { send.disabled = false; say("Byanze: " + err.message); }
+  };
+
+  const list = el("div", "box"); list.append(el("h2", "", "Amasomo (" + les.data.length + ")"));
+  les.data.forEach(l => {
+    const d = el("div", "item"), view = el("a", "button grey", "Reba"); view.href = l.url; view.target = "_blank"; view.rel = "noopener";
+    d.append(el("b", "", l.title), el("p", "", l.kind + " · " + l.classes.map(className).join(", ")), view);
+    button(d, "Siba", "red", async () => {
+      if (!confirm("Gusiba " + l.title + "?")) return;
+      const { error } = await db.from("lessons").delete().eq("id", l.id);
+      if (error) return say("Byanze: " + error.message);
+      if (l.path) await db.storage.from("lessons").remove([l.path]);
+      loadClasses();
+    });
+    list.append(d);
+  });
+  root.append(money_, prices, add, list);
+}
 function tab(name) {
+  $("classesBox").hidden = name !== "classes"; $("tabClasses").className = name === "classes" ? "" : "off";
+  if (name === "classes") loadClasses();
   $("requests").hidden = name !== "requests"; $("editor").hidden = $("bar").hidden = name !== "site";
   $("tabRequests").className = name === "requests" ? "" : "off"; $("tabSite").className = name === "site" ? "" : "off";
   if (name === "requests") loadRequests();
 }
 $("tabRequests").onclick = () => tab("requests");
 $("tabSite").onclick = () => tab("site");
+$("tabClasses").onclick = () => tab("classes");
 $("out").onclick = async () => { await db.auth.signOut(); dirty = false; location.reload(); };
-$("save").onclick = async () => {
+async function save() {
   $("save").disabled = true; say("Saving...");
   const { error } = await db.from("content").upsert({ id: 1, data: site });
   $("save").disabled = false; if (!error) dirty = false;
   say(error ? "Not saved: " + error.message : "✅ Saved.");
-};
+}
+$("save").onclick = save;
 async function enter() {
   const { data: ok, error } = await db.rpc("is_admin");
   if (error) return say("Run the SQL first: " + error.message);
