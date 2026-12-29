@@ -10,6 +10,12 @@ const DEFAULTS = {
   name: "HAPPY MASSAGE & SPA", slogan: "Relax, refresh and feel like yourself again.",
   phones: "", whatsapp: "", email: "", address: "", hours: "", logo: "",
   theme: { bg: "#fbf8f2", text: "#1f2d27", header: "#123c33", button: "#c9a227", buttonText: "#161616" },
+  momo: "0785060184",
+  classes: [
+    { id: "basic", name: "Basic", price: "", days: "30", text: "Massage basics" },
+    { id: "vip", name: "VIP", price: "", days: "30", text: "More techniques" },
+    { id: "vvip", name: "VVIP", price: "", days: "30", text: "All massage lessons" }
+  ],
   groups: [
     G("massage", "service", "💆", "Massage", "Professional massage for relaxation and well-being", [
       C("Massage treatments", ["Swedish massage", "Deep tissue massage", "Aromatherapy massage", "Hot stone massage", "Back, neck and shoulders", "Foot reflexology"])]),
@@ -35,5 +41,5 @@ async function loadContent() {
   const base = JSON.parse(JSON.stringify(DEFAULTS));
   if (!db) return { data: base, error: { message: "Supabase is not set up (config.js)." } };
   const { data, error } = await db.from("content").select("data").eq("id", 1).maybeSingle();
-  return { data: data && data.data.groups ? data.data : base, error };
+  return { data: data && data.data.groups ? { ...base, ...data.data } : base, error };
 }
