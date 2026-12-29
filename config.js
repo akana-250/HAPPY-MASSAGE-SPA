@@ -1,6 +1,6 @@
-/* HAPPY MASSAGE & SPA. Put the Supabase Project URL and publishable key here. */
-const SUPABASE_URL = "";
-const SUPABASE_KEY = "";
+/* HAPPY MASSAGE & SPA. Public (publishable) Supabase details. */
+const SUPABASE_URL = "https://avvinvsvseqlqofmkoav.supabase.co";
+const SUPABASE_KEY = "sb_publishable_iedWFgUHLtWyHGlEHJcYOQ_2Km83Irp";
 const db = SUPABASE_URL && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const I = name => ({ name, text: "", price: "", image: "" });
