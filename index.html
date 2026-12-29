@@ -61,20 +61,20 @@ const button = (text, run, cls) => { const b = el("button", cls === undefined ? 
 const cats = g => g.categories.filter(c => !c.hidden);
 
 // One form for both an order and a service request.
-function ask(kind, details) {
+function ask(kind, details, message) {
   const d = $("box"), form = el("form"), status = el("p", "note");
   const name = el("input"), phone = el("input"), note = el("textarea"), send = el("button", "btn", "Send"), date = el("input"), time = el("input");
-  date.type = "date"; date.required = true; date.min = new Date().toLocaleDateString("en-CA"); time.type = "time"; time.required = true;
+  date.type = "date"; date.required = !message; date.min = new Date().toLocaleDateString("en-CA"); time.type = "time"; time.required = !message;
   name.placeholder = "Your name"; name.required = true; name.maxLength = 80;
   phone.placeholder = "Phone"; phone.type = "tel"; phone.required = true; phone.minLength = 10; phone.maxLength = 20;
   note.placeholder = "Notes (optional)"; note.rows = 3; note.maxLength = 500;
-  form.append(el("h3", "", "Book an appointment"), el("p", "", details), name, phone, el("p", "", "Preferred date and time"), date, time, note,
-    el("p", "note", "We will call you to confirm your appointment."), send, " ", button("Close", () => d.close()), status);
+  form.append(el("h3", "", message ? "Send us a message" : "Book an appointment"), el("p", "", details), name, phone, ...(message ? [] : [el("p", "", "Preferred date and time"), date, time]), note,
+    el("p", "note", message ? "We will call you back." : "We will call you to confirm your appointment."), send, " ", button("Close", () => d.close()), status);
   form.onsubmit = async e => {
     e.preventDefault(); send.disabled = true; status.textContent = "Sending...";
-    const row = { kind, details: details + " · " + date.value + " at " + time.value, name: name.value.trim(), phone: phone.value.trim(), note: note.value.trim() };
+    const row = { kind, details: message ? details : details + " · " + date.value + " at " + time.value, name: name.value.trim(), phone: phone.value.trim(), note: note.value.trim() };
     const saved = db && !(await db.from("requests").insert(row)).error;
-    status.textContent = saved ? "✅ Request received. We will call you to confirm." : "Could not send here.";
+    status.textContent = saved ? "✅ Received. We will call you soon." : "Could not send here.";
     if (saved && kind === "order") { cart.clear(); count(); }
     if (site.whatsapp) {
       const a = link(saved ? "Also send on WhatsApp" : "Send on WhatsApp", wa([row.details, row.name, row.phone, row.note].filter(Boolean).join("\n")), "btn");
@@ -141,15 +141,33 @@ function groupPage(g, main) {
   box.append(search, results); main.append(head, box);
 }
 
+function contactPage(main) {
+  const head = el("div", "hero"), box = el("div", "wrap"), grid = el("div", "grid");
+  head.append(el("h1", "", "Contact us"), el("p", "", "Call, message or visit us."));
+  const card = (icon, title, text, action) => {
+    const c = el("article", "card"), body = el("div");
+    body.append(el("span", "icon", icon), el("h3", "", title), el("p", "", text), action); c.append(body); grid.append(c);
+  };
+  site.phones.split(",").map(p => p.trim()).filter(Boolean).forEach(p => card("📞", "Phone", p, link("Call", "tel:" + p.replace(/[^\d+]/g, ""), "btn")));
+  if (site.whatsapp) { const a = link("Chat", wa("Hello " + site.name), "btn"); a.target = "_blank"; a.rel = "noopener"; card("💬", "WhatsApp", "Chat with us", a); }
+  if (site.email) card("✉️", "Email", site.email, link("Write", "mailto:" + site.email, "btn"));
+  if (site.address) { const a = link("Map", "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(site.address), "btn"); a.target = "_blank"; a.rel = "noopener"; card("📍", "Address", site.address, a); }
+  if (site.hours) card("🕒", "Opening hours", site.hours, el("span"));
+  card("📝", "Message", "Leave your number and we call you back.", button("Send a message", () => ask("service", "Message", true)));
+  box.append(grid); main.append(head, box);
+}
+
 function render() {
   paint(site.theme);
   $("brand").textContent = isUrl(site.logo) ? "" : site.name;
   if (isUrl(site.logo)) { const i = el("img"); i.src = site.logo; i.alt = site.name; $("brand").append(i); }
-  const g = site.groups.find(x => x.id === new URLSearchParams(location.search).get("p"));
-  $("menu").replaceChildren(...[["Home", "./", !g], ...site.groups.map(x => [x.title, "?p=" + x.id, x === g])]
-    .map(([t, h, on]) => { const a = link(t, h); if (on) a.className = "on"; return a; }), link("Contact", "#footer"));
+  const p = new URLSearchParams(location.search).get("p"), contact = p === "contact";
+  const g = site.groups.find(x => x.id === p);
+  $("menu").replaceChildren(...[["Home", "./", !g && !contact], ...site.groups.map(x => [x.title, "?p=" + x.id, x === g]), ["Contact", "?p=contact", contact]]
+    .map(([t, h, on]) => { const a = link(t, h); if (on) a.className = "on"; return a; }));
   const main = $("main"); main.replaceChildren();
-  if (g) groupPage(g, main);
+  if (contact) contactPage(main);
+  else if (g) groupPage(g, main);
   else {
     const hero = el("div", "hero"), box = el("div", "wrap"), grid = el("div", "grid");
     hero.append(el("h1", "", site.name), el("p", "", site.slogan));
