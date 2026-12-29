@@ -163,7 +163,7 @@ function render() {
   if (isUrl(site.logo)) { const i = el("img"); i.src = site.logo; i.alt = site.name; $("brand").append(i); }
   const p = new URLSearchParams(location.search).get("p"), contact = p === "contact";
   const g = site.groups.find(x => x.id === p);
-  $("menu").replaceChildren(...[["Home", "./", !g && !contact], ...site.groups.map(x => [x.title, "?p=" + x.id, x === g]), ["Contact", "?p=contact", contact]]
+  $("menu").replaceChildren(...[["Home", "./", !g && !contact], ...site.groups.map(x => [x.title, "?p=" + x.id, x === g]), ["Classes", "classes.html", false], ["Contact", "?p=contact", contact]]
     .map(([t, h, on]) => { const a = link(t, h); if (on) a.className = "on"; return a; }));
   const main = $("main"); main.replaceChildren();
   if (contact) contactPage(main);
